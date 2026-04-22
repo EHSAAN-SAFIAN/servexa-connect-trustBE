@@ -1,6 +1,10 @@
-from django.urls import path
+from django.urls import path, include
 from rest_framework_simplejwt.views import TokenRefreshView
+from rest_framework.routers import DefaultRouter
 from . import views
+
+router = DefaultRouter()
+router.register(r'addresses', views.AddressViewSet, basename='address')
 
 urlpatterns = [
     # Auth
@@ -17,4 +21,12 @@ urlpatterns = [
     # Profile
     path('profile/',           views.ProfileView.as_view(),         name='profile'),
     path('change-password/',   views.ChangePasswordView.as_view(),  name='change-password'),
+    path('search/',            views.UserSearchView.as_view(),      name='user-search'),
+
+    # Addresses
+    path('', include(router.urls)),
+
+    # Favorites
+    path('favorites/toggle/', views.FavoriteToggleView.as_view(), name='favorite-toggle'),
+    path('favorites/', views.FavoriteListView.as_view(), name='favorite-list'),
 ]

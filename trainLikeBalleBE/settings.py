@@ -24,6 +24,10 @@ INSTALLED_APPS = [
     # local
     'accounts',
     'services',
+    'bookings',
+    'chat',
+    'notifications',
+    'payments',
 ]
 
 MIDDLEWARE = [

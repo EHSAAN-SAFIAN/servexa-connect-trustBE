@@ -7,7 +7,7 @@ from django.core.mail import send_mail
 from django.conf import settings
 from django.utils import timezone
 
-from rest_framework import status, generics, permissions
+from rest_framework import status, generics, permissions, filters
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
@@ -23,7 +23,43 @@ from .serializers import (
     ResetPasswordSerializer,
     ProfileSerializer,
     ChangePasswordSerializer,
+    AddressSerializer,
+    FavoriteSerializer,
 )
+from .models import Address, Favorite
+from rest_framework import viewsets
+
+class AddressViewSet(viewsets.ModelViewSet):
+    serializer_class = AddressSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return Address.objects.filter(user=self.request.user)
+
+    def perform_create(self, serializer):
+        serializer.save(user=self.request.user)
+
+class FavoriteToggleView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        worker_id = request.data.get('worker_id')
+        if not worker_id:
+            return Response({'detail': 'worker_id is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        
+        favorite, created = Favorite.objects.get_or_create(user=request.user, worker_id=worker_id)
+        if not created:
+            favorite.delete()
+            return Response({'message': 'Removed from favorites.'}, status=status.HTTP_200_OK)
+        
+        return Response({'message': 'Added to favorites.'}, status=status.HTTP_201_CREATED)
+
+class FavoriteListView(generics.ListAPIView):
+    serializer_class = FavoriteSerializer
+    permission_classes = [permissions.IsAuthenticated]
+
+    def get_queryset(self):
+        return Favorite.objects.filter(user=self.request.user)
 
 User = get_user_model()
 
@@ -257,3 +293,13 @@ class ChangePasswordView(APIView):
         user.save(update_fields=['password'])
 
         return Response({'message': 'Password changed successfully.'}, status=status.HTTP_200_OK)
+
+class UserSearchView(generics.ListAPIView):
+    """
+    Search users by name or email.
+    """
+    queryset = User.objects.all()
+    serializer_class = ProfileSerializer
+    permission_classes = [permissions.IsAuthenticated] # Only logged-in users can search other users
+    filter_backends = [filters.SearchFilter]
+    search_fields = ['name', 'email']

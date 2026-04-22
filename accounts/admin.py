@@ -1,6 +1,16 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
-from .models import User
+from .models import User, Address, Favorite
+
+@admin.register(Address)
+class AddressAdmin(admin.ModelAdmin):
+    list_display = ['user', 'label', 'city', 'is_default']
+    search_fields = ['user__email', 'address_line', 'city']
+
+@admin.register(Favorite)
+class FavoriteAdmin(admin.ModelAdmin):
+    list_display = ['user', 'worker', 'created_at']
+    search_fields = ['user__email', 'worker__name']
 
 
 @admin.register(User)

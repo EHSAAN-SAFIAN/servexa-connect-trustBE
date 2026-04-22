@@ -69,3 +69,22 @@ class ChangePasswordSerializer(serializers.Serializer):
         if attrs['new_password'] != attrs['confirm_password']:
             raise serializers.ValidationError({'new_password': 'Passwords do not match.'})
         return attrs
+
+from .models import Address, Favorite
+
+class AddressSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Address
+        fields = '__all__'
+        read_only_fields = ['user']
+
+class FavoriteSerializer(serializers.ModelSerializer):
+    worker_name = serializers.ReadOnlyField(source='worker.name')
+    worker_avatar = serializers.ImageField(source='worker.avatar', read_only=True)
+    worker_hourly_rate = serializers.DecimalField(source='worker.hourly_rate', max_digits=10, decimal_places=2, read_only=True)
+    worker_rating = serializers.DecimalField(source='worker.rating', max_digits=3, decimal_places=2, read_only=True)
+
+    class Meta:
+        model = Favorite
+        fields = '__all__'
+        read_only_fields = ['user']
