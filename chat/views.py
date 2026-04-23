@@ -2,6 +2,7 @@ from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.db.models import Q
+from django.shortcuts import get_object_or_404
 from .models import Message
 from .serializers import MessageSerializer, ConversationSerializer
 from bookings.models import Booking
@@ -12,29 +13,33 @@ class MessageListView(generics.ListAPIView):
 
     def get_queryset(self):
         conversation_id = self.kwargs.get('conversation_id')
-        # In this implementation, conversation_id is treated as the Booking ID
+        # conversation_id is the Booking ID for the chat conversation
         return Message.objects.filter(booking_id=conversation_id).order_by('timestamp')
 
 class SendMessageView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def post(self, request, conversation_id):
-        booking = Booking.objects.get(id=conversation_id)
+        booking = get_object_or_404(Booking, id=conversation_id)
+        if request.user != booking.user and request.user != booking.worker.user:
+            return Response(
+                {"error": "You do not have permission to send messages for this conversation."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         content = request.data.get('text')
-        
         if not content:
             return Response({"error": "Content required"}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Determine receiver
         receiver = booking.worker.user if request.user == booking.user else booking.user
-        
+
         message = Message.objects.create(
             sender=request.user,
             receiver=receiver,
             booking=booking,
-            content=content
+            content=content,
         )
-        
+
         serializer = MessageSerializer(message, context={'request': request})
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
