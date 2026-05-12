@@ -12,7 +12,7 @@ class MessageSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Message
-        fields = ['id', 'text', 'sender_name', 'is_me', 'time']
+        fields = ['id', 'text', 'sender_name', 'is_me', 'time', 'is_read']
 
     def get_is_me(self, obj):
         request = self.context.get('request')

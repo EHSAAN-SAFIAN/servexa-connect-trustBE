@@ -1,5 +1,6 @@
 from rest_framework import serializers
-from .models import Category, Worker, WorkerGallery, Review
+from .models import Category
+from workers.models import Worker, WorkerGallery, Review
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
@@ -35,3 +36,4 @@ class WorkerSerializer(serializers.ModelSerializer):
     class Meta:
         model = Worker
         fields = '__all__'
+        read_only_fields = ['user', 'rating', 'jobs_completed']

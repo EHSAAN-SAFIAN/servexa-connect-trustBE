@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     'chat',
     'notifications',
     'payments',
+    'workers',
 ]
 
 MIDDLEWARE = [

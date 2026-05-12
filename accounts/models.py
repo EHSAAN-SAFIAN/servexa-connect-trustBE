@@ -19,9 +19,12 @@ class UserManager(BaseUserManager):
 class User(AbstractBaseUser, PermissionsMixin):
     name        = models.CharField(max_length=150, default='', blank=True)
     email       = models.EmailField(unique=True)
+    phone       = models.CharField(max_length=20, null=True, blank=True)
 
     is_active   = models.BooleanField(default=True)
     is_staff    = models.BooleanField(default=False)
+    mode        = models.CharField(max_length=20, default='client')
+    is_onboarded = models.BooleanField(default=False)
     date_joined = models.DateTimeField(auto_now_add=True)
 
     # Fields for Forgot Password
@@ -53,11 +56,15 @@ class Address(models.Model):
 
 class Favorite(models.Model):
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='favorites')
-    worker = models.ForeignKey('services.Worker', on_delete=models.CASCADE, related_name='favorited_by')
+    worker = models.ForeignKey('workers.Worker', on_delete=models.CASCADE, related_name='favorited_by')
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         unique_together = ('user', 'worker')
 
     def __str__(self):
-        return f"{self.user.email} likes {self.worker.name}"
+        try:
+            worker_name = self.worker.name if self.worker else "Deleted Worker"
+        except Exception:
+            worker_name = "Deleted Worker"
+        return f"{self.user.email} likes {worker_name}"

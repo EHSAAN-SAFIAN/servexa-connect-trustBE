@@ -55,7 +55,7 @@ class ResetPasswordSerializer(serializers.Serializer):
 class ProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model  = User
-        fields = ['id', 'name', 'email', 'date_joined']
+        fields = ['id', 'name', 'email', 'phone', 'mode', 'is_onboarded', 'date_joined']
         read_only_fields = ['id', 'email', 'date_joined']
 
 
