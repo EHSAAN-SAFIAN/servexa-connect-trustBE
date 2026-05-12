@@ -1,5 +1,6 @@
 from django.core.management.base import BaseCommand
-from services.models import Category, Worker
+from services.models import Category
+from workers.models import Worker
 import random
 
 class Command(BaseCommand):

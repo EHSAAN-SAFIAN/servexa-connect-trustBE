@@ -6,6 +6,7 @@ class Message(models.Model):
     receiver = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='received_messages')
     booking = models.ForeignKey('bookings.Booking', on_delete=models.CASCADE, related_name='messages', null=True, blank=True)
     content = models.TextField()
+    image = models.ImageField(upload_to='chat_images/', null=True, blank=True)
     is_read = models.BooleanField(default=False)
     timestamp = models.DateTimeField(auto_now_add=True)
 

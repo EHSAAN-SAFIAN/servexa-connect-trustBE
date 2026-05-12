@@ -1,7 +1,8 @@
 from django.db import models
 from rest_framework import generics, permissions, filters
 from rest_framework.response import Response
-from .models import Category, Worker, Review
+from .models import Category
+from workers.models import Worker, Review
 from .serializers import CategorySerializer, WorkerSerializer, ReviewSerializer
 
 class CategoryListView(generics.ListAPIView):
@@ -37,8 +38,10 @@ class WorkerCreateUpdateView(generics.CreateAPIView, generics.UpdateAPIView):
     permission_classes = [permissions.AllowAny] # In production, this should be IsAuthenticated
 
     def perform_create(self, serializer):
-        # You could link to self.request.user here if using auth
-        serializer.save()
+        serializer.save(user=self.request.user)
+
+    def perform_update(self, serializer):
+        serializer.save(user=self.request.user)
 
 class ServiceSearchView(generics.GenericAPIView):
     """
