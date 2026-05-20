@@ -149,6 +149,18 @@ class WorkerOrderUpdateStageView(APIView):
             booking.status = "in_progress" if booking.status != "accepted" else "accepted"
         if next_stage == "completed":
             booking.status = "completed"
+            # Update payment status to completed when job is done
+            try:
+                payment = Payment.objects.get(booking=booking)
+                payment.status = 'completed'
+                payment.save(update_fields=['status', 'updated_at'])
+            except Payment.DoesNotExist:
+                # If for some reason payment doesn't exist, create it as completed
+                Payment.objects.create(
+                    booking=booking,
+                    amount=booking.total_price,
+                    status='completed'
+                )
         booking.save(update_fields=["stage", "status", "updated_at"])
 
         return Response(WorkerOrderSerializer(booking, context={"request": request}).data)
@@ -227,8 +239,9 @@ class WorkerStatisticsView(APIView):
             "jobs_completed": jobs_completed,
             "daily_revenue": daily_payload,
         }
-        return Response(WorkerStatisticsSerializer(payload).data)
+        serializer = WorkerStatisticsSerializer(payload)
 
+        return Response(serializer.data)
 
 class WorkerPayoutsCreateView(generics.CreateAPIView):
     serializer_class = PayoutCreateSerializer
