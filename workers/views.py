@@ -11,7 +11,8 @@ from rest_framework.views import APIView
 
 from bookings.models import Booking
 from payments.models import Payment, Payout
-from .models import Worker, Review
+from services.models import Category
+from .models import Worker, Review, ProviderProfile
 from chat.models import Message
 
 from .serializers import (
@@ -28,14 +29,36 @@ from .serializers import (
     WorkerReviewSerializer,
     WorkerChatSendSerializer,
     MessageOutSerializer,
+    ProviderProfileSerializer,
 )
 
 
 def _get_my_worker(request) -> Worker:
     worker = Worker.objects.filter(user=request.user).first()
-    if not worker:
-        # Keep error shape consistent across endpoints
+    if worker:
+        return worker
+
+    try:
+        provider_profile = ProviderProfile.objects.get(user=request.user)
+    except ProviderProfile.DoesNotExist:
         raise NotFound("Worker profile not found for this user.")
+
+    category = None
+    if provider_profile.service_category:
+        category = Category.objects.filter(name__iexact=provider_profile.service_category).first()
+        if not category:
+            category = Category.objects.create(name=provider_profile.service_category)
+
+    worker = Worker.objects.create(
+        user=request.user,
+        category=category,
+        name=provider_profile.full_name,
+        bio=provider_profile.bio or "",
+        skills=provider_profile.skills or "",
+        hourly_rate=0.00,
+        is_verified=provider_profile.is_verified,
+        is_online=False,
+    )
     return worker
 
 
@@ -114,6 +137,15 @@ class WorkerOrderAcceptRejectView(APIView):
             booking.status = "cancelled"
         booking.save(update_fields=["status", "stage", "updated_at"])
 
+        # Trigger WebSocket event
+        try:
+            from orders.websocket import notify_order_status_change
+            event_type = "order_accepted" if action == "accept" else "order_rejected"
+            notify_order_status_change(booking, event_type)
+        except Exception as e:
+            import logging
+            logging.getLogger("workers.views").error(f"Error triggering WebSocket notification on accept/reject: {e}")
+
         return Response(WorkerOrderSerializer(booking, context={"request": request}).data)
 
 
@@ -163,6 +195,15 @@ class WorkerOrderUpdateStageView(APIView):
                 )
         booking.save(update_fields=["stage", "status", "updated_at"])
 
+        # Trigger WebSocket event
+        try:
+            from orders.websocket import notify_order_status_change
+            event_type = "order_completed" if next_stage == "completed" else "order_updated"
+            notify_order_status_change(booking, event_type)
+        except Exception as e:
+            import logging
+            logging.getLogger("workers.views").error(f"Error triggering WebSocket notification on stage update: {e}")
+
         return Response(WorkerOrderSerializer(booking, context={"request": request}).data)
 
 
@@ -173,17 +214,18 @@ class WorkerEarningsView(APIView):
         worker = _get_my_worker(request)
 
         completed_amount = (
-            Payment.objects.filter(booking__worker=worker, status="completed").aggregate(s=Sum("amount")).get("s") or 0
+            Payment.objects.filter(booking__worker=worker, status__iexact="completed").aggregate(s=Sum("amount")).get("s") or 0
         )
         pending_amount = (
-            Payment.objects.filter(booking__worker=worker, status="pending").aggregate(s=Sum("amount")).get("s") or 0
+            Payment.objects.filter(booking__worker=worker, status__iexact="pending").aggregate(s=Sum("amount")).get("s") or 0
         )
         payout_pending = (
-            Payout.objects.filter(worker=worker, status="pending").aggregate(s=Sum("amount")).get("s") or 0
+            Payout.objects.filter(worker=worker, status__iexact="pending").aggregate(s=Sum("amount")).get("s") or 0
         )
         available = completed_amount - payout_pending
         payload = {
             "total_earned": completed_amount,
+            "total_earnings": completed_amount,
             "pending_payments": pending_amount,
             "available_balance": available if available > 0 else 0,
         }
@@ -201,21 +243,25 @@ class WorkerStatisticsView(APIView):
         
         # Monthly earnings
         monthly_earnings = Payment.objects.filter(
-            booking__worker=worker, 
-            status="completed", 
-            created_at__date__gte=since
+            booking__worker=worker,
+            status__iexact="completed",
+            updated_at__date__gte=since,
         ).aggregate(s=Sum("amount")).get("s") or 0
         
         # Total earnings
         total_earnings = Payment.objects.filter(
-            booking__worker=worker, 
-            status="completed"
+            booking__worker=worker,
+            status__iexact="completed",
         ).aggregate(s=Sum("amount")).get("s") or 0
 
         # Daily chart data
         daily = (
-            Payment.objects.filter(booking__worker=worker, status="completed", created_at__date__gte=since)
-            .annotate(day=TruncDate("created_at"))
+            Payment.objects.filter(
+                booking__worker=worker,
+                status__iexact="completed",
+                updated_at__date__gte=since,
+            )
+            .annotate(day=TruncDate("updated_at"))
             .values("day")
             .annotate(amount=Sum("amount"))
             .order_by("day")
@@ -289,3 +335,166 @@ class WorkerChatSendView(APIView):
             image=serializer.validated_data.get("image"),
         )
         return Response(MessageOutSerializer(message, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+
+class ProviderOnboardingView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def _sanitize_payload(self, data):
+        clean_data = {}
+        for key, value in data.items():
+            if value is None:
+                continue
+            if isinstance(value, str) and value.strip() == "":
+                continue
+            if isinstance(value, (list, tuple)) and all(
+                (item is None or (isinstance(item, str) and item.strip() == "")) for item in value
+            ):
+                continue
+            clean_data[key] = value
+        return clean_data
+
+    def get(self, request):
+        try:
+            profile = ProviderProfile.objects.get(user=request.user)
+        except ProviderProfile.DoesNotExist:
+            return Response({"detail": "No provider profile found."}, status=status.HTTP_404_NOT_FOUND)
+
+        serializer = ProviderProfileSerializer(profile)
+        return Response(serializer.data)
+
+    def post(self, request):
+        # Create profile (Draft or initial setup)
+        if ProviderProfile.objects.filter(user=request.user).exists():
+            return Response({"detail": "Provider profile already exists."}, status=status.HTTP_400_BAD_REQUEST)
+
+        data = self._sanitize_payload(request.data.copy())
+        serializer = ProviderProfileSerializer(data=data, partial=True)
+        if serializer.is_valid():
+            serializer.save(user=request.user)
+            return Response(serializer.data, status=status.HTTP_201_CREATED)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def put(self, request):
+        # Update existing profile draft or create it if missing via serializer
+        try:
+            profile = ProviderProfile.objects.get(user=request.user)
+            created = False
+        except ProviderProfile.DoesNotExist:
+            profile = ProviderProfile(user=request.user)
+            created = True
+
+        data = self._sanitize_payload(request.data.copy())
+        serializer = ProviderProfileSerializer(profile, data=data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+    def patch(self, request):
+        try:
+            profile = ProviderProfile.objects.get(user=request.user)
+        except ProviderProfile.DoesNotExist:
+            return Response({"detail": "Provider profile not found."}, status=status.HTTP_404_NOT_FOUND)
+
+        data = self._sanitize_payload(request.data.copy())
+        serializer = ProviderProfileSerializer(profile, data=data, partial=True)
+        if serializer.is_valid():
+            serializer.save()
+            return Response(serializer.data)
+        return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
+
+
+class ProviderOnboardingCompleteView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        try:
+            profile = ProviderProfile.objects.get(user=request.user)
+        except ProviderProfile.DoesNotExist:
+            return Response({"detail": "Profile not found."}, status=status.HTTP_404_NOT_FOUND)
+        
+        # Verify the minimum required fields before marking onboarding complete
+        required_fields = [
+            'full_name', 'phone', 'cnic_number', 'service_category', 
+            'bio', 'city', 'address', 'latitude', 'longitude',
+            'cnic_front', 'cnic_back', 'selfie_image', 'bank_name', 
+            'account_title', 'account_number'
+        ]
+        
+        missing = []
+        for field in required_fields:
+            if not getattr(profile, field):
+                missing.append(field)
+
+        if not profile.working_days:
+            missing.append('working_days')
+
+        if missing:
+            return Response({
+                "detail": "Cannot complete onboarding. Some required fields are missing.",
+                "missing_fields": missing
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        profile.onboarding_completed = True
+        profile.save()
+
+        # Update or create legacy Worker profile so legacy endpoints work
+        try:
+            from services.models import Category
+            # Look up or create category based on name
+            category_obj = Category.objects.filter(name__iexact=profile.service_category).first()
+            if not category_obj:
+                category_obj = Category.objects.create(name=profile.service_category)
+        except Exception:
+            category_obj = None
+
+        worker, created = Worker.objects.get_or_create(
+            user=request.user,
+            defaults={
+                'category': category_obj,
+                'name': profile.full_name,
+                'bio': profile.bio,
+                'skills': profile.skills,
+                'hourly_rate': 0.00,
+                'is_verified': True,
+                'is_online': True
+            }
+        )
+        if not created:
+            worker.name = profile.full_name
+            worker.bio = profile.bio
+            worker.skills = profile.skills
+            if category_obj:
+                worker.category = category_obj
+            worker.save()
+
+        return Response({
+            "success": True,
+            "onboarding_completed": True
+        })
+
+
+class RoleSwitchView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        target_role = request.data.get("role")
+        if target_role not in ["client", "provider"]:
+            return Response({"detail": "Invalid role specified."}, status=status.HTTP_400_BAD_REQUEST)
+
+        response_data = {
+            "role": target_role,
+            "provider_profile_exists": False,
+            "onboarding_completed": False
+        }
+
+        try:
+            profile = ProviderProfile.objects.get(user=request.user)
+            response_data["provider_profile_exists"] = True
+            response_data["onboarding_completed"] = profile.onboarding_completed
+        except ProviderProfile.DoesNotExist:
+            pass
+
+        return Response(response_data)
+

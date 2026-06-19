@@ -1,5 +1,11 @@
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.core.validators import RegexValidator
 from django.db import models
+
+phone_validator = RegexValidator(
+    regex=r'^\+?[0-9]{10,15}$',
+    message='Enter a valid phone number.',
+)
 
 class UserManager(BaseUserManager):
     def create_user(self, email, password=None, **extra):
@@ -19,7 +25,7 @@ class UserManager(BaseUserManager):
 class User(AbstractBaseUser, PermissionsMixin):
     name        = models.CharField(max_length=150, default='', blank=True)
     email       = models.EmailField(unique=True)
-    phone       = models.CharField(max_length=20, null=True, blank=True)
+    phone       = models.CharField(max_length=16, null=True, blank=True, validators=[phone_validator])
 
     is_active   = models.BooleanField(default=True)
     is_staff    = models.BooleanField(default=False)
@@ -48,6 +54,8 @@ class Address(models.Model):
     address_line = models.TextField()
     city = models.CharField(max_length=100)
     zip_code = models.CharField(max_length=20)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
     is_default = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 

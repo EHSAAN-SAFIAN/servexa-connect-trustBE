@@ -9,7 +9,14 @@ class BookingCreateView(generics.CreateAPIView):
     permission_classes = [permissions.IsAuthenticated]
 
     def perform_create(self, serializer):
-        serializer.save(user=self.request.user)
+        booking = serializer.save(user=self.request.user)
+        # Notify provider in real-time
+        try:
+            from orders.websocket import notify_new_order
+            notify_new_order(booking)
+        except Exception as e:
+            import logging
+            logging.getLogger("bookings.views").error(f"Error triggering new order WebSocket notification: {e}")
 
 class MyOrdersListView(generics.ListAPIView):
     serializer_class = BookingSerializer
@@ -24,3 +31,16 @@ class BookingDetailView(generics.RetrieveUpdateAPIView):
 
     def get_queryset(self):
         return Booking.objects.filter(user=self.request.user)
+
+    def perform_update(self, serializer):
+        booking = serializer.save()
+        # Notify client & provider in real-time
+        try:
+            from orders.websocket import notify_order_status_change
+            event_type = "order_updated"
+            if booking.status == "cancelled":
+                event_type = "order_cancelled"
+            notify_order_status_change(booking, event_type)
+        except Exception as e:
+            import logging
+            logging.getLogger("bookings.views").error(f"Error triggering order update WebSocket notification: {e}")

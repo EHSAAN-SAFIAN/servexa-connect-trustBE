@@ -1,7 +1,8 @@
 from rest_framework import serializers
 
 from bookings.models import Booking
-from .models import Worker, Review, WorkerVerification
+from accounts.serializers import AddressSerializer
+from .models import Worker, Review, WorkerVerification, ProviderProfile
 from payments.models import Payout, Payment
 from chat.models import Message
 
@@ -59,6 +60,7 @@ class WorkerAvatarUploadSerializer(serializers.ModelSerializer):
 class WorkerOrderSerializer(serializers.ModelSerializer):
     customer_email = serializers.ReadOnlyField(source="user.email")
     customer_name = serializers.SerializerMethodField()
+    address_details = AddressSerializer(source="address", read_only=True)
 
     class Meta:
         model = Booking
@@ -68,6 +70,7 @@ class WorkerOrderSerializer(serializers.ModelSerializer):
             "customer_name",
             "worker",
             "address",
+            "address_details",
             "scheduled_at",
             "status",
             "stage",
@@ -93,6 +96,7 @@ class WorkerUpdateStageSerializer(serializers.Serializer):
 
 class WorkerEarningsSerializer(serializers.Serializer):
     total_earned = serializers.DecimalField(max_digits=12, decimal_places=2)
+    total_earnings = serializers.DecimalField(max_digits=12, decimal_places=2)
     pending_payments = serializers.DecimalField(max_digits=12, decimal_places=2)
     available_balance = serializers.DecimalField(max_digits=12, decimal_places=2)
 
@@ -152,3 +156,32 @@ class MessageOutSerializer(serializers.ModelSerializer):
     class Meta:
         model = Message
         fields = ["id", "sender", "receiver", "booking", "content", "image", "is_read", "timestamp"]
+
+
+class ProviderProfileSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = ProviderProfile
+        fields = '__all__'
+        read_only_fields = ('user', 'is_verified', 'onboarding_completed')
+
+    def validate_phone(self, value):
+        if not value or len(value) < 9 or len(value) > 13:
+            raise serializers.ValidationError("Please provide a valid phone number.")
+        return value
+
+    def validate_bio(self, value):
+        if len(value) < 10:
+            raise serializers.ValidationError("Bio must be at least 10 characters long.")
+        return value
+
+    def validate_cnic_number(self, value):
+        import re
+
+        pattern = r'^\d{5}-\d{7}-\d{1}$'
+
+        if not re.match(pattern, value):
+            raise serializers.ValidationError(
+                "CNIC must be in format 12345-1234567-1"
+            )
+        return value
+
