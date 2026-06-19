@@ -5,6 +5,7 @@ from django.conf.urls.static import static
 from rest_framework import permissions
 from drf_yasg.views import get_schema_view
 from drf_yasg import openapi
+from workers.views import ProviderOnboardingView, ProviderOnboardingCompleteView, RoleSwitchView
 
 schema_view = get_schema_view(
     openapi.Info(
@@ -20,6 +21,9 @@ schema_view = get_schema_view(
 
 urlpatterns = [
     path('admin/', admin.site.urls),
+    path('api/provider/onboarding/', ProviderOnboardingView.as_view(), name='provider_onboarding'),
+    path('api/provider/onboarding/complete/', ProviderOnboardingCompleteView.as_view(), name='provider_onboarding_complete'),
+    path('api/auth/role-switch/', RoleSwitchView.as_view(), name='role_switch'),
     path('api/auth/', include('accounts.urls')),
     path('api/services/', include('services.urls')),
     path('api/bookings/', include('bookings.urls')),

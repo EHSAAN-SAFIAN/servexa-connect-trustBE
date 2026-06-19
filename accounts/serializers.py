@@ -73,10 +73,55 @@ class ChangePasswordSerializer(serializers.Serializer):
 from .models import Address, Favorite
 
 class AddressSerializer(serializers.ModelSerializer):
+    place = serializers.DictField(write_only=True, required=False)
+    formatted_address = serializers.SerializerMethodField(read_only=True)
+
     class Meta:
         model = Address
         fields = '__all__'
-        read_only_fields = ['user']
+        read_only_fields = ['user', 'formatted_address', 'created_at']
+
+    def validate(self, attrs):
+        place = attrs.pop('place', None)
+        if place:
+            parsed = self._parse_osm_place(place)
+            attrs.update({k: v for k, v in parsed.items() if v is not None})
+        return attrs
+
+    def _parse_osm_place(self, place):
+        address = place.get('address', {}) or {}
+        lat = place.get('lat')
+        lon = place.get('lon')
+        zip_code = address.get('postcode', '')
+        city = (
+            address.get('city') or
+            address.get('town') or
+            address.get('village') or
+            address.get('county') or
+            ''
+        )
+        address_line = self._build_address_from_place(address, place.get('display_name'))
+        return {
+            'address_line': address_line,
+            'city': city,
+            'zip_code': zip_code,
+            'latitude': lat,
+            'longitude': lon,
+        }
+
+    def _build_address_from_place(self, address, display_name=None):
+        components = []
+        for key in ['city', 'subdistrict', 'district', 'county', 'state', 'postcode', 'country']:
+            value = address.get(key)
+            if value and value not in components:
+                components.append(value)
+
+        if components:
+            return ', '.join(components)
+        return display_name or ''
+
+    def get_formatted_address(self, obj):
+        return obj.address_line
 
 class FavoriteSerializer(serializers.ModelSerializer):
     worker_name = serializers.ReadOnlyField(source='worker.name')

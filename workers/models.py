@@ -1,6 +1,17 @@
+from django.core.validators import RegexValidator
 from django.db import models
 from django.conf import settings
 from services.models import Category
+
+cnic_validator = RegexValidator(
+    regex=r'^\d{5}-\d{7}-\d{1}$',
+    message="CNIC must be in format 12345-1234567-1"
+)
+
+phone_validator = RegexValidator(
+    regex=r'^\+?[0-9]{9,13}$',
+    message='Enter a valid phone number.',
+)
 
 class Worker(models.Model):
     category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name='workers')
@@ -92,3 +103,60 @@ class WorkerVerification(models.Model):
 
     class Meta:
         db_table = 'services_workerverification'
+
+
+class ProviderProfile(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='provider_profile')
+    
+    # Step 1: Personal Info
+    full_name = models.CharField(max_length=255)
+    profile_image = models.ImageField(upload_to='provider_profiles/', null=True, blank=True)
+    phone = models.CharField(max_length=13, validators=[phone_validator])
+    cnic_number = models.CharField(max_length=20, unique=True, validators=[cnic_validator])
+    date_of_birth = models.DateField(null=True, blank=True)
+    gender = models.CharField(max_length=20, choices=[('male', 'Male'), ('female', 'Female'), ('other', 'Other')])
+
+    # Step 2: Professional Info
+    service_category = models.CharField(max_length=100)
+    service_subcategory = models.CharField(max_length=100, blank=True)
+    experience_years = models.PositiveIntegerField(default=0)
+    skills = models.TextField(help_text="Comma-separated skills list")
+    bio = models.TextField()
+    languages_spoken = models.CharField(max_length=255, default="English")
+
+    # Step 3: Location Info
+    country = models.CharField(max_length=100, default="Pakistan")
+    city = models.CharField(max_length=100)
+    address = models.TextField()
+    service_area_radius = models.FloatField(default=10.0, help_text="Radius in km")
+    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
+
+    # Step 4: Verification Documents
+    cnic_front = models.ImageField(upload_to='verification_docs/', null=True, blank=True)
+    cnic_back = models.ImageField(upload_to='verification_docs/', null=True, blank=True)
+    selfie_image = models.ImageField(upload_to='verification_docs/', null=True, blank=True)
+
+    # Step 5: Banking Info
+    bank_name = models.CharField(max_length=150)
+    account_title = models.CharField(max_length=150)
+    account_number = models.CharField(max_length=50)
+    easypaisa_number = models.CharField(max_length=30, blank=True, null=True)
+    jazzcash_number = models.CharField(max_length=30, blank=True, null=True)
+
+    # Step 6: Availability Info
+    working_days = models.JSONField(default=list)
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    emergency_availability = models.BooleanField(default=False)
+
+    # Onboarding Status
+    is_verified = models.BooleanField(default=False)
+    onboarding_completed = models.BooleanField(default=False)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.full_name} ({self.user.email})"
+
