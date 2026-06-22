@@ -34,6 +34,8 @@ class AddressViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated]
 
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Address.objects.none()
         return Address.objects.filter(user=self.request.user)
 
     def perform_create(self, serializer):
@@ -42,6 +44,7 @@ class AddressViewSet(viewsets.ModelViewSet):
 class FavoriteToggleView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Authentication'])
     def post(self, request):
         worker_id = request.data.get('worker_id')
         if not worker_id:
@@ -58,7 +61,13 @@ class FavoriteListView(generics.ListAPIView):
     serializer_class = FavoriteSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Authentication'])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
     def get_queryset(self):
+        if getattr(self, 'swagger_fake_view', False):
+            return Favorite.objects.none()
         return Favorite.objects.filter(user=self.request.user)
 
 User = get_user_model()
@@ -80,10 +89,11 @@ def _get_tokens_for_user(user):
 
 # ── Register ──────────────────────────────────────────────────────────────────
 class RegisterView(APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     serializer_class = RegisterSerializer
 
-    @swagger_auto_schema(request_body=RegisterSerializer)
+    @swagger_auto_schema(tags=['Authentication'], request_body=RegisterSerializer)
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -101,10 +111,11 @@ class RegisterView(APIView):
 
 # ── Login ─────────────────────────────────────────────────────────────────────
 class LoginView(APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     serializer_class = LoginSerializer
 
-    @swagger_auto_schema(request_body=LoginSerializer)
+    @swagger_auto_schema(tags=['Authentication'], request_body=LoginSerializer)
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -138,7 +149,7 @@ class LoginView(APIView):
 # ── Logout ────────────────────────────────────────────────────────────────────
 class LogoutView(APIView):
     permission_classes = [permissions.IsAuthenticated]
-    @swagger_auto_schema(request_body=openapi.Schema(
+    @swagger_auto_schema(tags=['Authentication'], request_body=openapi.Schema(
         type=openapi.TYPE_OBJECT,
         required=['refresh'],
         properties={
@@ -166,10 +177,11 @@ class LogoutView(APIView):
 
 # ── Forgot Password ───────────────────────────────────────────────────────────
 class ForgotPasswordView(APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     serializer_class = ForgotPasswordSerializer
 
-    @swagger_auto_schema(request_body=ForgotPasswordSerializer)
+    @swagger_auto_schema(tags=['Authentication'], request_body=ForgotPasswordSerializer)
     def post(self, request):
         serializer = ForgotPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -206,10 +218,11 @@ class ForgotPasswordView(APIView):
 
 # ── Verify OTP ────────────────────────────────────────────────────────────────
 class VerifyOTPView(APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     serializer_class = VerifyOTPSerializer
 
-    @swagger_auto_schema(request_body=VerifyOTPSerializer)
+    @swagger_auto_schema(tags=['Authentication'], request_body=VerifyOTPSerializer)
     def post(self, request):
         serializer = VerifyOTPSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -234,10 +247,11 @@ class VerifyOTPView(APIView):
 
 # ── Reset Password ────────────────────────────────────────────────────────────
 class ResetPasswordView(APIView):
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     serializer_class = ResetPasswordSerializer
 
-    @swagger_auto_schema(request_body=ResetPasswordSerializer)
+    @swagger_auto_schema(tags=['Authentication'], request_body=ResetPasswordSerializer)
     def post(self, request):
         serializer = ResetPasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -269,6 +283,18 @@ class ResetPasswordView(APIView):
 class ProfileView(generics.RetrieveUpdateAPIView):
     serializer_class = ProfileSerializer
 
+    @swagger_auto_schema(tags=['Authentication'])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
+    @swagger_auto_schema(tags=['Authentication'])
+    def put(self, request, *args, **kwargs):
+        return super().put(request, *args, **kwargs)
+
+    @swagger_auto_schema(tags=['Authentication'])
+    def patch(self, request, *args, **kwargs):
+        return super().patch(request, *args, **kwargs)
+
     def get_object(self):
         return self.request.user
 
@@ -277,7 +303,7 @@ class ProfileView(generics.RetrieveUpdateAPIView):
 class ChangePasswordView(APIView):
     serializer_class = ChangePasswordSerializer
 
-    @swagger_auto_schema(request_body=ChangePasswordSerializer)
+    @swagger_auto_schema(tags=['Authentication'], request_body=ChangePasswordSerializer)
     def post(self, request):
         serializer = ChangePasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -302,4 +328,7 @@ class UserSearchView(generics.ListAPIView):
     serializer_class = ProfileSerializer
     permission_classes = [permissions.IsAuthenticated] # Only logged-in users can search other users
     filter_backends = [filters.SearchFilter]
-    search_fields = ['name', 'email']
+    @swagger_auto_schema(tags=['Authentication'])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+

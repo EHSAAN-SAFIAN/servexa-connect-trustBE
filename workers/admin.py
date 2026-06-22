@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Worker, WorkerGallery, Review, WorkerVerification
+from .models import Worker, WorkerGallery, Review, WorkerVerification, ProviderProfile
 
 @admin.register(WorkerGallery)
 class WorkerGalleryAdmin(admin.ModelAdmin):
@@ -23,3 +23,9 @@ class WorkerVerificationAdmin(admin.ModelAdmin):
     list_display = ('worker', 'doc_type', 'status', 'uploaded_at')
     list_filter = ('status', 'doc_type')
     search_fields = ('worker__name', 'note')
+
+@admin.register(ProviderProfile)
+class ProviderProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'full_name', 'phone', 'service_category', 'onboarding_completed')
+    list_filter = ('onboarding_completed', 'service_category')
+    search_fields = ('full_name', 'phone', 'user__email')

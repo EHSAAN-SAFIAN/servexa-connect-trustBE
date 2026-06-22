@@ -123,15 +123,12 @@ class ProviderProfile(models.Model):
     skills = models.TextField(help_text="Comma-separated skills list")
     bio = models.TextField()
     languages_spoken = models.CharField(max_length=255, default="English")
-
     # Step 3: Location Info
     country = models.CharField(max_length=100, default="Pakistan")
     city = models.CharField(max_length=100)
     address = models.TextField()
     service_area_radius = models.FloatField(default=10.0, help_text="Radius in km")
-    latitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
-    longitude = models.DecimalField(max_digits=9, decimal_places=6, null=True, blank=True)
-
+    
     # Step 4: Verification Documents
     cnic_front = models.ImageField(upload_to='verification_docs/', null=True, blank=True)
     cnic_back = models.ImageField(upload_to='verification_docs/', null=True, blank=True)

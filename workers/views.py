@@ -8,6 +8,7 @@ from rest_framework import generics, permissions, status
 from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 from rest_framework.views import APIView
+from drf_yasg.utils import swagger_auto_schema
 
 from bookings.models import Booking
 from payments.models import Payment, Payout
@@ -65,10 +66,12 @@ def _get_my_worker(request) -> Worker:
 class WorkerProfileView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Workers'])
     def get(self, request):
         worker = _get_my_worker(request)
         return Response(WorkerProfileSerializer(worker, context={"request": request}).data)
 
+    @swagger_auto_schema(tags=['Workers'])
     def put(self, request):
         worker = _get_my_worker(request)
         serializer = WorkerProfileSerializer(worker, data=request.data, partial=False, context={"request": request})
@@ -80,6 +83,7 @@ class WorkerProfileView(APIView):
 class WorkerAvailabilityView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Workers'])
     def patch(self, request):
         worker = _get_my_worker(request)
         serializer = WorkerAvailabilitySerializer(worker, data=request.data, partial=True)
@@ -91,6 +95,7 @@ class WorkerAvailabilityView(APIView):
 class WorkerAvatarUploadView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Workers'])
     def post(self, request):
         worker = _get_my_worker(request)
         serializer = WorkerAvatarUploadSerializer(worker, data=request.data, partial=True)
@@ -102,6 +107,10 @@ class WorkerAvatarUploadView(APIView):
 class WorkerOrdersListView(generics.ListAPIView):
     serializer_class = WorkerOrderSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    @swagger_auto_schema(tags=['Bookings'])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
 
     def get_queryset(self):
         worker = _get_my_worker(self.request)
@@ -115,6 +124,7 @@ class WorkerOrdersListView(generics.ListAPIView):
 class WorkerOrderAcceptRejectView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Bookings'])
     def patch(self, request, id: int):
         worker = _get_my_worker(request)
         booking = get_object_or_404(Booking, id=id, worker=worker)
@@ -154,6 +164,7 @@ class WorkerOrderUpdateStageView(APIView):
 
     _FLOW = ["on_the_way", "arrived", "working", "completed"]
 
+    @swagger_auto_schema(tags=['Bookings'])
     def post(self, request, id: int):
         worker = _get_my_worker(request)
         booking = get_object_or_404(Booking, id=id, worker=worker)
@@ -210,6 +221,7 @@ class WorkerOrderUpdateStageView(APIView):
 class WorkerEarningsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Payments'])
     def get(self, request):
         worker = _get_my_worker(request)
 
@@ -235,6 +247,7 @@ class WorkerEarningsView(APIView):
 class WorkerStatisticsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Workers'])
     def get(self, request):
         worker = _get_my_worker(request)
 
@@ -293,6 +306,10 @@ class WorkerPayoutsCreateView(generics.CreateAPIView):
     serializer_class = PayoutCreateSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Payments'])
+    def post(self, request, *args, **kwargs):
+        return super().post(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         worker = _get_my_worker(self.request)
         serializer.save(worker=worker)
@@ -301,6 +318,10 @@ class WorkerPayoutsCreateView(generics.CreateAPIView):
 class WorkerVerificationCreateView(generics.CreateAPIView):
     serializer_class = WorkerVerificationCreateSerializer
     permission_classes = [permissions.IsAuthenticated]
+
+    @swagger_auto_schema(tags=['Admin'])
+    def post(self, request, *args, **kwargs):
+        return super().post(request, *args, **kwargs)
 
     def perform_create(self, serializer):
         worker = _get_my_worker(self.request)
@@ -311,6 +332,10 @@ class WorkerReviewsListView(generics.ListAPIView):
     serializer_class = WorkerReviewSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Workers'])
+    def get(self, request, *args, **kwargs):
+        return super().get(request, *args, **kwargs)
+
     def get_queryset(self):
         worker = _get_my_worker(self.request)
         return Review.objects.filter(worker=worker).order_by("-created_at")
@@ -319,6 +344,7 @@ class WorkerReviewsListView(generics.ListAPIView):
 class WorkerChatSendView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Workers'])
     def post(self, request):
         worker = _get_my_worker(request)
         serializer = WorkerChatSendSerializer(data=request.data)
@@ -335,6 +361,56 @@ class WorkerChatSendView(APIView):
             image=serializer.validated_data.get("image"),
         )
         return Response(MessageOutSerializer(message, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+
+def sync_worker_from_provider_profile(profile, user=None):
+    """Mirror completed onboarding data onto the public Worker record."""
+    from services.models import Category
+
+    user = user or profile.user
+    category_obj = Category.objects.filter(name__iexact=profile.service_category).first()
+    if not category_obj and profile.service_category:
+        category_obj = Category.objects.create(name=profile.service_category)
+
+    worker_defaults = {
+        'category': category_obj,
+        'name': profile.full_name,
+        'bio': profile.bio,
+        'skills': profile.skills,
+        'hourly_rate': 45.00,
+        'is_verified': True,
+        'is_online': True,
+        'trust_score': 85,
+    }
+    if profile.profile_image:
+        worker_defaults['avatar'] = profile.profile_image
+
+    worker, created = Worker.objects.get_or_create(user=user, defaults=worker_defaults)
+    if not created:
+        worker.name = profile.full_name
+        worker.bio = profile.bio
+        worker.skills = profile.skills
+        if category_obj:
+            worker.category = category_obj
+        if profile.profile_image:
+            worker.avatar = profile.profile_image
+        if not worker.hourly_rate or worker.hourly_rate <= 0:
+            worker.hourly_rate = 45.00
+        worker.is_verified = True
+        if worker.trust_score <= 0:
+            worker.trust_score = 85
+        worker.save()
+
+    if user.name != profile.full_name:
+        user.name = profile.full_name
+    if profile.phone and user.phone != profile.phone:
+        user.phone = profile.phone
+    user.is_onboarded = True
+    if user.mode != 'provider':
+        user.mode = 'provider'
+    user.save(update_fields=['name', 'phone', 'is_onboarded', 'mode'])
+
+    return worker
 
 
 class ProviderOnboardingView(APIView):
@@ -354,15 +430,20 @@ class ProviderOnboardingView(APIView):
             clean_data[key] = value
         return clean_data
 
+    @swagger_auto_schema(tags=['Workers'])
     def get(self, request):
         try:
             profile = ProviderProfile.objects.get(user=request.user)
         except ProviderProfile.DoesNotExist:
             return Response({"detail": "No provider profile found."}, status=status.HTTP_404_NOT_FOUND)
 
+        if profile.onboarding_completed:
+            sync_worker_from_provider_profile(profile, request.user)
+
         serializer = ProviderProfileSerializer(profile)
         return Response(serializer.data)
 
+    @swagger_auto_schema(tags=['Workers'])
     def post(self, request):
         # Create profile (Draft or initial setup)
         if ProviderProfile.objects.filter(user=request.user).exists():
@@ -375,6 +456,7 @@ class ProviderOnboardingView(APIView):
             return Response(serializer.data, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    @swagger_auto_schema(tags=['Workers'])
     def put(self, request):
         # Update existing profile draft or create it if missing via serializer
         try:
@@ -391,6 +473,7 @@ class ProviderOnboardingView(APIView):
             return Response(serializer.data, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
+    @swagger_auto_schema(tags=['Workers'])
     def patch(self, request):
         try:
             profile = ProviderProfile.objects.get(user=request.user)
@@ -408,6 +491,7 @@ class ProviderOnboardingView(APIView):
 class ProviderOnboardingCompleteView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Workers'])
     def post(self, request):
         try:
             profile = ProviderProfile.objects.get(user=request.user)
@@ -417,7 +501,7 @@ class ProviderOnboardingCompleteView(APIView):
         # Verify the minimum required fields before marking onboarding complete
         required_fields = [
             'full_name', 'phone', 'cnic_number', 'service_category', 
-            'bio', 'city', 'address', 'latitude', 'longitude',
+            'bio', 'city', 'address',
             'cnic_front', 'cnic_back', 'selfie_image', 'bank_name', 
             'account_title', 'account_number'
         ]
@@ -439,35 +523,7 @@ class ProviderOnboardingCompleteView(APIView):
         profile.onboarding_completed = True
         profile.save()
 
-        # Update or create legacy Worker profile so legacy endpoints work
-        try:
-            from services.models import Category
-            # Look up or create category based on name
-            category_obj = Category.objects.filter(name__iexact=profile.service_category).first()
-            if not category_obj:
-                category_obj = Category.objects.create(name=profile.service_category)
-        except Exception:
-            category_obj = None
-
-        worker, created = Worker.objects.get_or_create(
-            user=request.user,
-            defaults={
-                'category': category_obj,
-                'name': profile.full_name,
-                'bio': profile.bio,
-                'skills': profile.skills,
-                'hourly_rate': 0.00,
-                'is_verified': True,
-                'is_online': True
-            }
-        )
-        if not created:
-            worker.name = profile.full_name
-            worker.bio = profile.bio
-            worker.skills = profile.skills
-            if category_obj:
-                worker.category = category_obj
-            worker.save()
+        sync_worker_from_provider_profile(profile, request.user)
 
         return Response({
             "success": True,
@@ -478,6 +534,7 @@ class ProviderOnboardingCompleteView(APIView):
 class RoleSwitchView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Authentication'])
     def post(self, request):
         target_role = request.data.get("role")
         if target_role not in ["client", "provider"]:
