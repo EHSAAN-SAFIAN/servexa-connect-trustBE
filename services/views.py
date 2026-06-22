@@ -4,10 +4,12 @@ from rest_framework.response import Response
 from .models import Category
 from workers.models import Worker, Review
 from .serializers import CategorySerializer, WorkerSerializer, ReviewSerializer
+from rest_framework import serializers
 
 class CategoryListView(generics.ListAPIView):
     queryset = Category.objects.all()
     serializer_class = CategorySerializer
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'description']
@@ -15,6 +17,7 @@ class CategoryListView(generics.ListAPIView):
 
 class WorkerListView(generics.ListAPIView):
     serializer_class = WorkerSerializer
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['name', 'bio', 'category__name']
@@ -30,11 +33,13 @@ class WorkerListView(generics.ListAPIView):
 class WorkerDetailView(generics.RetrieveAPIView):
     queryset = Worker.objects.all()
     serializer_class = WorkerSerializer
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
 
 class WorkerCreateUpdateView(generics.CreateAPIView, generics.UpdateAPIView):
     queryset = Worker.objects.all()
     serializer_class = WorkerSerializer
+    authentication_classes = []
     permission_classes = [permissions.AllowAny] # In production, this should be IsAuthenticated
 
     def perform_create(self, serializer):
@@ -47,7 +52,9 @@ class ServiceSearchView(generics.GenericAPIView):
     """
     Unified search for Categories and Workers.
     """
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
+    serializer_class = serializers.Serializer
 
     def get(self, request, *args, **kwargs):
         query = request.query_params.get('q', '')
@@ -80,6 +87,7 @@ class ReviewCreateView(generics.CreateAPIView):
 
 class ReviewListView(generics.ListAPIView):
     serializer_class = ReviewSerializer
+    authentication_classes = []
     permission_classes = [permissions.AllowAny]
 
     def get_queryset(self):

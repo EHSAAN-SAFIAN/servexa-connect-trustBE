@@ -2,11 +2,13 @@ from rest_framework import generics, permissions, status
 from rest_framework.response import Response
 from .models import Payment
 from .serializers import PaymentSerializer
+from drf_yasg.utils import swagger_auto_schema
 
 class PaymentVerifyView(generics.GenericAPIView):
     serializer_class = PaymentSerializer
     permission_classes = [permissions.IsAuthenticated]
 
+    @swagger_auto_schema(tags=['Payments'])
     def post(self, request, *args, **kwargs):
         # In a real app, you'd verify the transaction with a provider like Stripe or PayPal here
         transaction_id = request.data.get('transaction_id')
